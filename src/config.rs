@@ -39,6 +39,12 @@ impl Config {
         Ok(())
     }
 
+    pub fn adapters(&self) -> impl Iterator<Item = (&str, &Path)> {
+        self.adapters
+            .iter()
+            .map(|(language, path)| (language.as_str(), path.as_path()))
+    }
+
     pub fn adapter(&self, language: &str) -> Option<&Path> {
         self.adapters.get(language).map(PathBuf::as_path)
     }
