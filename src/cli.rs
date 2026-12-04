@@ -14,6 +14,10 @@ pub enum Command {
     #[command(subcommand)]
     Adapter(AdapterCommand),
 
+    /// Manage Advent of Code authentication
+    #[command(subcommand)]
+    Session(SessionCommand),
+
     /// Execute a puzzle solution
     Run(RunArgs),
 }
@@ -63,4 +67,16 @@ pub struct RunArgs {
     /// Override the stored puzzle input
     #[arg(short, long)]
     pub input: Option<PathBuf>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SessionCommand {
+    /// Set or replace the session token
+    Set,
+
+    /// Show whether a session token is configured
+    Status,
+
+    /// Remove the stored session token
+    Remove,
 }

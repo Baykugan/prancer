@@ -1,11 +1,13 @@
 mod adapter;
 mod run;
+mod session;
 
 use anyhow::{Context, Result};
 
 use crate::cli::Command;
 use crate::config::Config;
 use crate::paths::Paths;
+use crate::session::SessionManager;
 use crate::storage::manager::StorageManager;
 
 pub fn execute(command: Command) -> Result<()> {
@@ -14,9 +16,11 @@ pub fn execute(command: Command) -> Result<()> {
     let config_path = paths.config_file();
     let mut config = Config::load(&config_path)?;
     let storage = StorageManager::new(paths.puzzles_dir());
+    let sessions = SessionManager::new(paths.sessions_dir());
 
     match command {
         Command::Adapter(args) => adapter::execute(args, &mut config, &config_path),
         Command::Run(args) => run::execute(args, &config, &storage),
+        Command::Session(args) => session::execute(args, &sessions),
     }
 }
