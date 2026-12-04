@@ -50,7 +50,7 @@ fn deserialize_default_variant() {
         "day": 3,
         "part": 1
     }))
-        .unwrap();
+    .unwrap();
 
     assert_eq!(target.variant, "default");
 }
@@ -64,7 +64,7 @@ fn deserialize_successful_response() {
             "answer": 42
         }
     }))
-        .unwrap();
+    .unwrap();
 
     assert_eq!(response.version, PROTOCOL_VERSION);
 
@@ -81,13 +81,12 @@ fn deserialize_successful_response() {
 #[test]
 fn deserialize_unsuccessful_responses() {
     for status in ["unsolved", "unsupported", "failure"] {
-        let response: Response<RunResult> =
-            serde_json::from_value(json!({
-                "version": 1,
-                "status": status,
-                "message": "Diagnostic message"
-            }))
-                .unwrap();
+        let response: Response<RunResult> = serde_json::from_value(json!({
+            "version": 1,
+            "status": status,
+            "message": "Diagnostic message"
+        }))
+        .unwrap();
 
         let message = match (status, response.outcome) {
             ("unsolved", Outcome::Unsolved { message }) => message,
@@ -102,25 +101,20 @@ fn deserialize_unsuccessful_responses() {
 
 #[test]
 fn deserialize_empty_successful_response() {
-    let omitted: Response<PrepareResult> =
-        serde_json::from_value(json!({
-            "version": 1,
-            "status": "success"
-        }))
-            .unwrap();
+    let omitted: Response<PrepareResult> = serde_json::from_value(json!({
+        "version": 1,
+        "status": "success"
+    }))
+    .unwrap();
 
-    let empty: Response<PrepareResult> =
-        serde_json::from_value(json!({
-            "version": 1,
-            "status": "success",
-            "result": {}
-        }))
-            .unwrap();
+    let empty: Response<PrepareResult> = serde_json::from_value(json!({
+        "version": 1,
+        "status": "success",
+        "result": {}
+    }))
+    .unwrap();
 
-    assert!(matches!(
-        omitted.outcome,
-        Outcome::Success { result: None }
-    ));
+    assert!(matches!(omitted.outcome, Outcome::Success { result: None }));
 
     assert!(matches!(
         empty.outcome,

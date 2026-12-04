@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 
-use super::common::Target;
 use super::PROTOCOL_VERSION;
+use super::common::Target;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Request {

@@ -7,8 +7,7 @@ pub struct Paths {
 
 impl Paths {
     pub fn new() -> Option<Self> {
-        ProjectDirs::from("", "", "prancer")
-            .map(|dirs| Self { dirs })
+        ProjectDirs::from("", "", "prancer").map(|dirs| Self { dirs })
     }
 
     pub fn config_dir(&self) -> &Path {

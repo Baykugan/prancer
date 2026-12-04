@@ -22,11 +22,8 @@ pub struct Defaults {
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         match fs::read_to_string(path) {
-            Ok(content) => toml::from_str(&content)
-                .context("Invalid configuration"),
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                Ok(Self::default())
-            }
+            Ok(content) => toml::from_str(&content).context("Invalid configuration"),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self::default()),
             Err(err) => Err(err).context("Failed to read configuration"),
         }
     }
@@ -125,10 +122,7 @@ haskell = "/path/to/haskell-adapter"
 
         config.defaults.session = Some("personal".into());
         config.defaults.language = Some("haskell".into());
-        config.set_adapter(
-            "haskell".into(),
-            PathBuf::from("/path/to/haskell-adapter"),
-        );
+        config.set_adapter("haskell".into(), PathBuf::from("/path/to/haskell-adapter"));
 
         config.save(&path)?;
 
@@ -147,25 +141,13 @@ haskell = "/path/to/haskell-adapter"
 
         assert!(config.adapter("haskell").is_none());
 
-        config.set_adapter(
-            "haskell".into(),
-            PathBuf::from("/old/adapter"),
-        );
+        config.set_adapter("haskell".into(), PathBuf::from("/old/adapter"));
 
-        assert_eq!(
-            config.adapter("haskell"),
-            Some(Path::new("/old/adapter"))
-        );
+        assert_eq!(config.adapter("haskell"), Some(Path::new("/old/adapter")));
 
-        config.set_adapter(
-            "haskell".into(),
-            PathBuf::from("/new/adapter"),
-        );
+        config.set_adapter("haskell".into(), PathBuf::from("/new/adapter"));
 
-        assert_eq!(
-            config.adapter("haskell"),
-            Some(Path::new("/new/adapter"))
-        );
+        assert_eq!(config.adapter("haskell"), Some(Path::new("/new/adapter")));
 
         config.remove_adapter("haskell");
 
