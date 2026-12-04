@@ -6,6 +6,7 @@ pub mod command;
 pub mod config;
 pub mod paths;
 
+pub mod storage;
 #[cfg(test)]
 mod test_utils;
 
