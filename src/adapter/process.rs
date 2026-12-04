@@ -62,17 +62,12 @@ pub fn invoke<R: DeserializeOwned>(executable: &Path, request: &Request) -> Resu
 mod tests {
     use super::*;
     use crate::adapter::protocol::*;
+    use crate::test_utils::lock_process;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::MutexGuard;
     use tempfile::{TempDir, tempdir};
-
-    static PROCESS_LOCK: Mutex<()> = Mutex::new(());
-
-    fn lock_process() -> MutexGuard<'static, ()> {
-        PROCESS_LOCK.lock().unwrap()
-    }
 
     fn mock_adapter(script: &str) -> Result<(MutexGuard<'static, ()>, TempDir, PathBuf)> {
         let guard = lock_process();
@@ -111,7 +106,7 @@ mod tests {
             esac
 
             echo 'Adapter diagnostic' >&2
-            echo '{"version":1,"status":"success","result":{"answer":42}}'
+            echo '{"version":1,"status":"success","result":{"answer":"42"}}'
             "#,
         )?;
 
@@ -214,7 +209,7 @@ mod tests {
         let (_guard, _dir, executable) = mock_adapter(
             r#"
             cat >/dev/null
-            echo '{"version":2,"status":"success","result":{"answer":42}}'
+            echo '{"version":2,"status":"success","result":{"answer":"42"}}'
             "#,
         )?;
 

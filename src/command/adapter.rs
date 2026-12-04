@@ -107,3 +107,295 @@ fn validate_executable(path: &Path) -> Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_utils::lock_process;
+    use std::fs;
+    use std::path::PathBuf;
+    use tempfile::{TempDir, tempdir};
+
+    fn setup() -> (TempDir, Config, PathBuf) {
+        let dir = tempdir().unwrap();
+        let config_path = dir.path().join("config.toml");
+
+        (dir, Config::default(), config_path)
+    }
+
+    fn mock_executable(dir: &TempDir, name: &str) -> PathBuf {
+        let path = dir.path().join(name);
+
+        fs::write(&path, "#!/bin/sh\n").unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        path.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn add_adapter() {
+        let _guard = lock_process();
+        let (dir, mut config, config_path) = setup();
+        let executable = mock_executable(&dir, "adapter");
+
+        execute(
+            AdapterCommand::Add {
+                language: "haskell".into(),
+                executable: executable.clone(),
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap();
+
+        assert_eq!(config.adapter("haskell"), Some(executable.as_path()));
+
+        let saved = Config::load(&config_path).unwrap();
+
+        assert_eq!(saved.adapter("haskell"), Some(executable.as_path()));
+    }
+
+    #[test]
+    fn add_existing_adapter() {
+        let _guard = lock_process();
+        let (dir, mut config, config_path) = setup();
+        let executable = mock_executable(&dir, "adapter");
+
+        config.set_adapter("haskell".into(), executable.clone());
+        config.save(&config_path).unwrap();
+
+        let original = fs::read(&config_path).unwrap();
+
+        execute(
+            AdapterCommand::Add {
+                language: "haskell".into(),
+                executable: executable.clone(),
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap();
+
+        assert_eq!(config.adapter("haskell"), Some(executable.as_path()));
+
+        assert_eq!(fs::read(&config_path).unwrap(), original);
+    }
+
+    #[test]
+    fn add_conflicting_adapter() {
+        let _guard = lock_process();
+        let (dir, mut config, config_path) = setup();
+
+        let existing = mock_executable(&dir, "existing");
+        let replacement = mock_executable(&dir, "replacement");
+
+        config.set_adapter("haskell".into(), existing.clone());
+        config.save(&config_path).unwrap();
+
+        let error = execute(
+            AdapterCommand::Add {
+                language: "haskell".into(),
+                executable: replacement,
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap_err();
+
+        assert!(
+            error.to_string().contains("already registered"),
+            "Unexpected error: {error:#}"
+        );
+
+        assert_eq!(config.adapter("haskell"), Some(existing.as_path()));
+
+        let saved = Config::load(&config_path).unwrap();
+
+        assert_eq!(saved.adapter("haskell"), Some(existing.as_path()));
+    }
+
+    #[test]
+    fn add_missing_adapter() {
+        let (dir, mut config, config_path) = setup();
+
+        let error = execute(
+            AdapterCommand::Add {
+                language: "haskell".into(),
+                executable: dir.path().join("missing"),
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap_err();
+
+        assert!(
+            error.to_string().contains("Failed to resolve adapter path"),
+            "Unexpected error: {error:#}"
+        );
+
+        assert!(config.adapter("haskell").is_none());
+        assert!(!config_path.exists());
+    }
+
+    #[test]
+    fn add_directory_as_adapter() {
+        let (dir, mut config, config_path) = setup();
+
+        let error = execute(
+            AdapterCommand::Add {
+                language: "haskell".into(),
+                executable: dir.path().to_path_buf(),
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap_err();
+
+        assert!(
+            error.to_string().contains("Adapter must be a file"),
+            "Unexpected error: {error:#}"
+        );
+
+        assert!(config.adapter("haskell").is_none());
+        assert!(!config_path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn add_non_executable_adapter() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _guard = lock_process();
+        let (dir, mut config, config_path) = setup();
+        let executable = dir.path().join("adapter");
+
+        fs::write(&executable, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let error = execute(
+            AdapterCommand::Add {
+                language: "haskell".into(),
+                executable,
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap_err();
+
+        assert!(
+            error.to_string().contains("Adapter is not executable"),
+            "Unexpected error: {error:#}"
+        );
+
+        assert!(config.adapter("haskell").is_none());
+        assert!(!config_path.exists());
+    }
+
+    #[test]
+    fn add_empty_language() {
+        let _guard = lock_process();
+        let (dir, mut config, config_path) = setup();
+        let executable = mock_executable(&dir, "adapter");
+
+        for language in ["", " ", "\t"] {
+            let error = execute(
+                AdapterCommand::Add {
+                    language: language.into(),
+                    executable: executable.clone(),
+                },
+                &mut config,
+                &config_path,
+            )
+            .unwrap_err();
+
+            assert!(
+                error
+                    .to_string()
+                    .contains("Language identifier must not be empty"),
+                "Unexpected error: {error:#}"
+            );
+        }
+
+        assert_eq!(config.adapters().count(), 0);
+        assert!(!config_path.exists());
+    }
+
+    #[test]
+    fn list_adapters() {
+        let _guard = lock_process();
+        let (dir, mut config, config_path) = setup();
+        let executable = mock_executable(&dir, "adapter");
+
+        config.set_adapter("haskell".into(), executable.clone());
+
+        execute(AdapterCommand::List, &mut config, &config_path).unwrap();
+
+        assert_eq!(config.adapter("haskell"), Some(executable.as_path()));
+
+        assert_eq!(config.adapters().count(), 1);
+        assert!(!config_path.exists());
+    }
+
+    #[test]
+    fn list_empty_adapters() {
+        let (_dir, mut config, config_path) = setup();
+
+        execute(AdapterCommand::List, &mut config, &config_path).unwrap();
+
+        assert_eq!(config.adapters().count(), 0);
+        assert!(!config_path.exists());
+    }
+
+    #[test]
+    fn remove_adapter() {
+        let _guard = lock_process();
+        let (dir, mut config, config_path) = setup();
+        let executable = mock_executable(&dir, "adapter");
+
+        config.set_adapter("haskell".into(), executable.clone());
+        config.save(&config_path).unwrap();
+
+        execute(
+            AdapterCommand::Remove {
+                language: "haskell".into(),
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap();
+
+        assert!(config.adapter("haskell").is_none());
+
+        let saved = Config::load(&config_path).unwrap();
+
+        assert!(saved.adapter("haskell").is_none());
+
+        // Removing a registration must not delete the executable.
+        assert!(executable.exists());
+    }
+
+    #[test]
+    fn remove_unknown_adapter() {
+        let (_dir, mut config, config_path) = setup();
+
+        let error = execute(
+            AdapterCommand::Remove {
+                language: "haskell".into(),
+            },
+            &mut config,
+            &config_path,
+        )
+        .unwrap_err();
+
+        assert_eq!(error.to_string(), "No registered adapter for haskell");
+
+        assert_eq!(config.adapters().count(), 0);
+        assert!(!config_path.exists());
+    }
+}
