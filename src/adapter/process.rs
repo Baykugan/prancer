@@ -123,7 +123,7 @@ mod tests {
             Outcome::Success {
                 result: Some(result),
             } => {
-                assert_eq!(result.answer.as_i64(), Some(42));
+                assert_eq!(result.answer, "42");
             }
             other => panic!("Unexpected outcome: {other:?}"),
         }

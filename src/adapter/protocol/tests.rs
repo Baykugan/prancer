@@ -61,7 +61,7 @@ fn deserialize_successful_response() {
         "version": 1,
         "status": "success",
         "result": {
-            "answer": 42
+            "answer": "42"
         }
     }))
     .unwrap();
@@ -72,7 +72,7 @@ fn deserialize_successful_response() {
         Outcome::Success {
             result: Some(result),
         } => {
-            assert_eq!(result.answer.as_i64(), Some(42));
+            assert_eq!(result.answer, "42");
         }
         other => panic!("Unexpected outcome: {other:?}"),
     }

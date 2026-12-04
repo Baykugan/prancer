@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Number;
 use std::path::PathBuf;
 
 use super::common::{Empty, Target};
@@ -35,7 +34,7 @@ pub enum Outcome<R> {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RunResult {
-    pub answer: Number,
+    pub answer: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -47,13 +46,13 @@ pub type PrepareResult = Empty;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TimeResult {
-    pub answer: Number,
+    pub answer: String,
     pub elapsed_ns: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BenchResult {
-    pub answer: Number,
+    pub answer: String,
     pub samples: u64,
     pub mean_ns: f64,
     pub median_ns: f64,
