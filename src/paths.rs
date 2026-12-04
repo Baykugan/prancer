@@ -33,4 +33,8 @@ impl Paths {
     pub fn sessions_dir(&self) -> PathBuf {
         self.config_dir().join("sessions")
     }
+
+    pub fn puzzles_dir(&self) -> PathBuf {
+        self.data_dir().join("puzzles")
+    }
 }

@@ -60,7 +60,7 @@ pub struct RunArgs {
     #[arg(short, long, default_value = "default")]
     pub variant: String,
 
-    /// Path to the puzzle input file
+    /// Override the stored puzzle input
     #[arg(short, long)]
-    pub input: PathBuf,
+    pub input: Option<PathBuf>,
 }

@@ -6,8 +6,9 @@ use crate::adapter::protocol::{
 };
 use crate::cli::RunArgs;
 use crate::config::Config;
+use crate::storage::manager::StorageManager;
 
-pub fn execute(args: RunArgs, config: &Config) -> Result<()> {
+pub fn execute(args: RunArgs, config: &Config, storage: &StorageManager) -> Result<()> {
     let language = args
         .language
         .as_deref()
@@ -18,10 +19,18 @@ pub fn execute(args: RunArgs, config: &Config) -> Result<()> {
         .adapter(language)
         .with_context(|| format!("No registered adapter for {language}"))?;
 
-    let input = args
-        .input
-        .canonicalize()
-        .with_context(|| format!("Failed to resolve input path: {}", args.input.display()))?;
+    let input = match args.input {
+        Some(path) => {
+            let input = path
+                .canonicalize()
+                .with_context(|| format!("Failed to resolve input path: {}", path.display()))?;
+
+            ensure!(input.is_file(), "Input must be a file: {}", input.display());
+
+            input
+        }
+        None => storage.resolve_input(args.year, args.day)?,
+    };
 
     ensure!(input.is_file(), "Input must be a file: {}", input.display());
 
@@ -70,14 +79,15 @@ pub fn execute(args: RunArgs, config: &Config) -> Result<()> {
 mod tests {
     use super::*;
     use crate::test_utils::lock_process;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use tempfile::TempDir;
 
-    fn setup() -> (TempDir, Config, RunArgs) {
+    fn setup() -> (TempDir, Config, StorageManager, RunArgs) {
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("input.txt");
+        let storage = StorageManager::new(dir.path().join("puzzles"));
 
         fs::write(&input, "example input\n").unwrap();
 
@@ -87,10 +97,10 @@ mod tests {
             day: 1,
             part: 1,
             variant: "default".into(),
-            input,
+            input: Some(input),
         };
 
-        (dir, Config::default(), args)
+        (dir, Config::default(), storage, args)
     }
 
     fn register_adapter(dir: &TempDir, config: &mut Config, response: &str) {
@@ -98,7 +108,7 @@ mod tests {
 
         let script = format!(
             "#!/bin/sh\n\
-             cat >/dev/null\n\
+             cat > \"$(dirname \"$0\")/request.json\"\n\
              cat <<'EOF'\n\
              {response}\n\
              EOF\n"
@@ -108,6 +118,12 @@ mod tests {
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
 
         config.set_adapter("haskell".into(), executable);
+    }
+
+    fn read_request(dir: &TempDir) -> Value {
+        let content = fs::read(dir.path().join("request.json")).unwrap();
+
+        serde_json::from_slice(&content).unwrap()
     }
 
     const SUCCESS_RESPONSE: &str = r#"{
@@ -127,7 +143,7 @@ mod tests {
             "CMZ",
             "001234",
         ] {
-            let (dir, mut config, args) = setup();
+            let (dir, mut config, storage, args) = setup();
 
             let response = json!({
                 "version": 1,
@@ -137,7 +153,7 @@ mod tests {
 
             register_adapter(&dir, &mut config, &response.to_string());
 
-            execute(args, &config).unwrap();
+            execute(args, &config, &storage).unwrap();
         }
     }
 
@@ -146,7 +162,7 @@ mod tests {
         let _guard = lock_process();
 
         for answer in [json!(42), json!(true), json!(null), json!([]), json!({})] {
-            let (dir, mut config, args) = setup();
+            let (dir, mut config, storage, args) = setup();
 
             let response = json!({
                 "version": 1,
@@ -156,7 +172,7 @@ mod tests {
 
             register_adapter(&dir, &mut config, &response.to_string());
 
-            let error = execute(args, &config).unwrap_err();
+            let error = execute(args, &config, &storage).unwrap_err();
 
             assert!(
                 error.to_string().contains("Invalid adapter response"),
@@ -168,57 +184,57 @@ mod tests {
     #[test]
     fn run_default_language() {
         let _guard = lock_process();
-        let (dir, mut config, mut args) = setup();
+        let (dir, mut config, storage, mut args) = setup();
 
         register_adapter(&dir, &mut config, SUCCESS_RESPONSE);
 
         config.defaults.language = Some("haskell".into());
         args.language = None;
 
-        execute(args, &config).unwrap();
+        execute(args, &config, &storage).unwrap();
     }
 
     #[test]
     fn run_explicit_language_overrides_default() {
         let _guard = lock_process();
-        let (dir, mut config, args) = setup();
+        let (dir, mut config, storage, args) = setup();
 
         register_adapter(&dir, &mut config, SUCCESS_RESPONSE);
 
         config.defaults.language = Some("unknown".into());
 
-        execute(args, &config).unwrap();
+        execute(args, &config, &storage).unwrap();
     }
 
     #[test]
     fn run_without_language() {
-        let (_dir, config, mut args) = setup();
+        let (_dir, config, storage, mut args) = setup();
 
         args.language = None;
 
-        let error = execute(args, &config).unwrap_err();
+        let error = execute(args, &config, &storage).unwrap_err();
 
         assert_eq!(error.to_string(), "No language specified or configured");
     }
 
     #[test]
     fn run_unregistered_adapter() {
-        let (_dir, config, args) = setup();
+        let (_dir, config, storage, args) = setup();
 
-        let error = execute(args, &config).unwrap_err();
+        let error = execute(args, &config, &storage).unwrap_err();
 
         assert_eq!(error.to_string(), "No registered adapter for haskell");
     }
 
     #[test]
     fn run_missing_input() {
-        let (dir, mut config, mut args) = setup();
+        let (dir, mut config, storage, mut args) = setup();
 
         config.set_adapter("haskell".into(), dir.path().join("adapter"));
 
-        args.input = dir.path().join("missing.txt");
+        args.input = Some(dir.path().join("missing.txt"));
 
-        let error = execute(args, &config).unwrap_err();
+        let error = execute(args, &config, &storage).unwrap_err();
 
         assert!(
             error.to_string().contains("Failed to resolve input path"),
@@ -228,13 +244,13 @@ mod tests {
 
     #[test]
     fn run_directory_as_input() {
-        let (dir, mut config, mut args) = setup();
+        let (dir, mut config, storage, mut args) = setup();
 
         config.set_adapter("haskell".into(), dir.path().join("adapter"));
 
-        args.input = dir.path().to_path_buf();
+        args.input = Some(dir.path().to_path_buf());
 
-        let error = execute(args, &config).unwrap_err();
+        let error = execute(args, &config, &storage).unwrap_err();
 
         assert!(
             error.to_string().contains("Input must be a file"),
@@ -245,11 +261,11 @@ mod tests {
     #[test]
     fn run_missing_result() {
         let _guard = lock_process();
-        let (dir, mut config, args) = setup();
+        let (dir, mut config, storage, args) = setup();
 
         register_adapter(&dir, &mut config, r#"{"version": 1, "status": "success"}"#);
 
-        let error = execute(args, &config).unwrap_err();
+        let error = execute(args, &config, &storage).unwrap_err();
 
         assert_eq!(error.to_string(), "Adapter response is missing run result");
     }
@@ -263,7 +279,7 @@ mod tests {
             ("unsupported", "Run operation unsupported"),
             ("failure", "Adapter execution failed"),
         ] {
-            let (dir, mut config, args) = setup();
+            let (dir, mut config, storage, args) = setup();
 
             let response = json!({
                 "version": 1,
@@ -272,7 +288,7 @@ mod tests {
 
             register_adapter(&dir, &mut config, &response.to_string());
 
-            let error = execute(args, &config).unwrap_err();
+            let error = execute(args, &config, &storage).unwrap_err();
 
             assert_eq!(error.to_string(), expected);
         }
@@ -283,7 +299,7 @@ mod tests {
         let _guard = lock_process();
 
         for status in ["unsolved", "unsupported", "failure"] {
-            let (dir, mut config, args) = setup();
+            let (dir, mut config, storage, args) = setup();
 
             let response = json!({
                 "version": 1,
@@ -293,7 +309,7 @@ mod tests {
 
             register_adapter(&dir, &mut config, &response.to_string());
 
-            let error = execute(args, &config).unwrap_err();
+            let error = execute(args, &config, &storage).unwrap_err();
 
             assert_eq!(error.to_string(), "Custom adapter message");
         }
@@ -302,15 +318,120 @@ mod tests {
     #[test]
     fn run_missing_executable() {
         let _guard = lock_process();
-        let (dir, mut config, args) = setup();
+        let (dir, mut config, storage, args) = setup();
 
         config.set_adapter("haskell".into(), dir.path().join("missing"));
 
-        let error = execute(args, &config).unwrap_err();
+        let error = execute(args, &config, &storage).unwrap_err();
 
         assert!(
             error.to_string().contains("Failed to launch adapter"),
             "Unexpected error: {error:#}"
         );
+    }
+
+    #[test]
+    fn run_with_stored_input() {
+        let _guard = lock_process();
+        let (dir, mut config, storage, mut args) = setup();
+
+        register_adapter(&dir, &mut config, SUCCESS_RESPONSE);
+
+        storage
+            .save_input(args.year, args.day, "stored input\n")
+            .unwrap();
+
+        let expected = storage.resolve_input(args.year, args.day).unwrap();
+
+        args.input = None;
+
+        execute(args, &config, &storage).unwrap();
+
+        let request = read_request(&dir);
+
+        assert_eq!(request["params"]["input"], json!(expected));
+    }
+
+    #[test]
+    fn run_with_explicit_input() {
+        let _guard = lock_process();
+        let (dir, mut config, storage, args) = setup();
+
+        register_adapter(&dir, &mut config, SUCCESS_RESPONSE);
+
+        let expected = args.input.as_ref().unwrap().canonicalize().unwrap();
+
+        assert!(!storage.input_path(args.year, args.day).exists());
+
+        execute(args, &config, &storage).unwrap();
+
+        let request = read_request(&dir);
+
+        assert_eq!(request["params"]["input"], json!(expected));
+    }
+
+    #[test]
+    fn run_explicit_input_overrides_stored_input() {
+        let _guard = lock_process();
+        let (dir, mut config, storage, args) = setup();
+
+        register_adapter(&dir, &mut config, SUCCESS_RESPONSE);
+
+        storage
+            .save_input(args.year, args.day, "stored input\n")
+            .unwrap();
+
+        let explicit = args.input.as_ref().unwrap().canonicalize().unwrap();
+        let stored = storage.resolve_input(args.year, args.day).unwrap();
+
+        assert_ne!(explicit, stored);
+
+        execute(args, &config, &storage).unwrap();
+
+        let request = read_request(&dir);
+
+        assert_eq!(request["params"]["input"], json!(explicit));
+        assert_ne!(request["params"]["input"], json!(stored));
+    }
+
+    #[test]
+    fn run_with_missing_stored_input() {
+        let (dir, mut config, storage, mut args) = setup();
+
+        config.set_adapter("haskell".into(), dir.path().join("adapter"));
+
+        args.input = None;
+
+        let error = execute(args, &config, &storage).unwrap_err();
+
+        assert!(
+            error.to_string().contains("Failed to resolve puzzle input"),
+            "Unexpected error: {error:#}"
+        );
+
+        assert!(!dir.path().join("request.json").exists());
+    }
+
+    #[test]
+    fn run_invalid_explicit_input_does_not_fallback() {
+        let _guard = lock_process();
+        let (dir, mut config, storage, mut args) = setup();
+
+        register_adapter(&dir, &mut config, SUCCESS_RESPONSE);
+
+        storage
+            .save_input(args.year, args.day, "stored input\n")
+            .unwrap();
+
+        args.input = Some(dir.path().join("missing.txt"));
+
+        let error = execute(args, &config, &storage).unwrap_err();
+
+        assert!(
+            error.to_string().contains("Failed to resolve input path"),
+            "Unexpected error: {error:#}"
+        );
+
+        assert!(!dir.path().join("request.json").exists());
     }
 }
