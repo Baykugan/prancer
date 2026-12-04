@@ -1,6 +1,7 @@
 use clap::Parser;
 
 pub mod adapter;
+pub mod aoc;
 pub mod cli;
 pub mod command;
 pub mod config;

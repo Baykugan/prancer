@@ -1,12 +1,17 @@
-use anyhow::{Context, Result};
-
+use crate::aoc::client::AocClient;
+use crate::aoc::throttle::RequestThrottle;
 use crate::cli::SessionCommand;
 use crate::session::SessionManager;
+use anyhow::{Context, Result};
 
-pub fn execute(command: SessionCommand, sessions: &SessionManager) -> Result<()> {
+pub fn execute(
+    command: SessionCommand,
+    sessions: &SessionManager,
+    throttle: RequestThrottle,
+) -> Result<()> {
     match command {
         SessionCommand::Set => set(sessions),
-        SessionCommand::Status => status(sessions),
+        SessionCommand::Status { check } => status(sessions, check, throttle),
         SessionCommand::Remove => remove(sessions),
     }
 }
@@ -22,10 +27,23 @@ fn set(sessions: &SessionManager) -> Result<()> {
     Ok(())
 }
 
-fn status(sessions: &SessionManager) -> Result<()> {
-    match sessions.load()? {
-        Some(_) => println!("Session token configured"),
-        None => println!("No session token configured"),
+fn status(sessions: &SessionManager, check: bool, throttle: RequestThrottle) -> Result<()> {
+    let Some(token) = sessions.load()? else {
+        println!("No session token configured");
+        return Ok(());
+    };
+
+    if !check {
+        println!("Session token configured");
+        return Ok(());
+    }
+
+    let client = AocClient::new(&token, throttle)?;
+
+    if client.validate_session()? {
+        println!("Session token is valid");
+    } else {
+        println!("Session token is invalid");
     }
 
     Ok(())
@@ -54,13 +72,22 @@ mod tests {
         (dir, sessions)
     }
 
+    fn throttle(dir: &TempDir) -> RequestThrottle {
+        RequestThrottle::new(dir.path().join("last-request"))
+    }
+
     #[test]
     fn status_configured_session() {
-        let (_dir, sessions) = setup();
+        let (dir, sessions) = setup();
 
         sessions.save(TOKEN).unwrap();
 
-        execute(SessionCommand::Status, &sessions).unwrap();
+        execute(
+            SessionCommand::Status { check: false },
+            &sessions,
+            throttle(&dir),
+        )
+        .unwrap();
 
         assert_eq!(sessions.load().unwrap().as_deref(), Some(TOKEN));
     }
@@ -69,7 +96,12 @@ mod tests {
     fn status_missing_session() {
         let (dir, sessions) = setup();
 
-        execute(SessionCommand::Status, &sessions).unwrap();
+        execute(
+            SessionCommand::Status { check: false },
+            &sessions,
+            throttle(&dir),
+        )
+        .unwrap();
 
         assert_eq!(sessions.load().unwrap(), None);
         assert!(!dir.path().join("sessions").exists());
@@ -84,7 +116,12 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("default"), "invalid token").unwrap();
 
-        let error = execute(SessionCommand::Status, &sessions).unwrap_err();
+        let error = execute(
+            SessionCommand::Status { check: false },
+            &sessions,
+            throttle(&dir),
+        )
+        .unwrap_err();
 
         assert_eq!(error.to_string(), "Session token contains whitespace");
     }
@@ -95,7 +132,12 @@ mod tests {
 
         fs::create_dir_all(dir.path().join("sessions/default")).unwrap();
 
-        let error = execute(SessionCommand::Status, &sessions).unwrap_err();
+        let error = execute(
+            SessionCommand::Status { check: false },
+            &sessions,
+            throttle(&dir),
+        )
+        .unwrap_err();
 
         assert!(
             error.to_string().contains("Failed to read session token"),
@@ -109,7 +151,7 @@ mod tests {
 
         sessions.save(TOKEN).unwrap();
 
-        execute(SessionCommand::Remove, &sessions).unwrap();
+        execute(SessionCommand::Remove, &sessions, throttle(&dir)).unwrap();
 
         assert_eq!(sessions.load().unwrap(), None);
         assert!(!dir.path().join("sessions/default").exists());
@@ -119,7 +161,7 @@ mod tests {
     fn remove_missing_session() {
         let (dir, sessions) = setup();
 
-        execute(SessionCommand::Remove, &sessions).unwrap();
+        execute(SessionCommand::Remove, &sessions, throttle(&dir)).unwrap();
 
         assert_eq!(sessions.load().unwrap(), None);
         assert!(!dir.path().join("sessions").exists());
@@ -134,7 +176,7 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("default"), "invalid token").unwrap();
 
-        execute(SessionCommand::Remove, &sessions).unwrap();
+        execute(SessionCommand::Remove, &sessions, throttle(&dir)).unwrap();
 
         assert_eq!(sessions.load().unwrap(), None);
     }
@@ -145,7 +187,7 @@ mod tests {
 
         fs::create_dir_all(dir.path().join("sessions/default")).unwrap();
 
-        let error = execute(SessionCommand::Remove, &sessions).unwrap_err();
+        let error = execute(SessionCommand::Remove, &sessions, throttle(&dir)).unwrap_err();
 
         assert!(
             error.to_string().contains("Failed to remove session token"),
@@ -163,7 +205,7 @@ mod tests {
 
         fs::write(&other, "other-token").unwrap();
 
-        execute(SessionCommand::Remove, &sessions).unwrap();
+        execute(SessionCommand::Remove, &sessions, throttle(&dir)).unwrap();
 
         assert_eq!(sessions.load().unwrap(), None);
         assert_eq!(fs::read_to_string(other).unwrap(), "other-token");
@@ -171,13 +213,23 @@ mod tests {
 
     #[test]
     fn status_after_removal() {
-        let (_dir, sessions) = setup();
+        let (dir, sessions) = setup();
 
         sessions.save(TOKEN).unwrap();
 
-        execute(SessionCommand::Status, &sessions).unwrap();
-        execute(SessionCommand::Remove, &sessions).unwrap();
-        execute(SessionCommand::Status, &sessions).unwrap();
+        execute(
+            SessionCommand::Status { check: false },
+            &sessions,
+            throttle(&dir),
+        )
+        .unwrap();
+        execute(SessionCommand::Remove, &sessions, throttle(&dir)).unwrap();
+        execute(
+            SessionCommand::Status { check: false },
+            &sessions,
+            throttle(&dir),
+        )
+        .unwrap();
 
         assert_eq!(sessions.load().unwrap(), None);
     }

@@ -37,4 +37,8 @@ impl Paths {
     pub fn puzzles_dir(&self) -> PathBuf {
         self.data_dir().join("puzzles")
     }
+
+    pub fn throttle_file(&self) -> PathBuf {
+        self.data_dir().join("aoc").join("last-request")
+    }
 }

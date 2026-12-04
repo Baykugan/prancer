@@ -75,7 +75,11 @@ pub enum SessionCommand {
     Set,
 
     /// Show whether a session token is configured
-    Status,
+    Status {
+        /// Validate the session with Advent of Code
+        #[arg(long)]
+        check: bool,
+    },
 
     /// Remove the stored session token
     Remove,
